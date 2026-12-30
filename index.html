@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Astra">
+<meta name="theme-color" content="#312783">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="manifest" href="manifest.json">
+<title>Astra Sphère</title>
+<style>
+body{margin:0;font:16px/1.5 system-ui,sans-serif;background:#eef6fc;color:#312783}
+main{max-width:380px;margin:40px auto;padding:20px;background:#fff;border-radius:16px;text-align:center}
+img{width:140px}input,button{box-sizing:border-box;width:100%;padding:12px;margin-top:10px;font:inherit;border-radius:12px;border:1px solid #b5d3e8}
+button{background:#312783;color:#fff;border:0}
+</style>
+</head>
+<body>
+<main>
+<img src="icon-192.png" alt="Astra Sphère">
+<input id="url" placeholder="Lien du serveur (…/exec)" aria-label="Lien du serveur">
+<input id="cle" type="password" placeholder="Mot de passe" aria-label="Mot de passe">
+<button id="entrer">Entrer</button>
+<p id="info" role="status"></p>
+</main>
+<script>
+// Ce code est recopié dans l'application : il remplace google.script.run
+function pont() {
+  const appel = async (fn, args) => {
+    const r = await fetch(localStorage.astraUrl, {method: 'POST', headers: {'Content-Type': 'text/plain;charset=utf-8'},
+      body: JSON.stringify({cle: localStorage.astraCle, fn, args})});
+    const d = await r.json();
+    if (d.refus) { localStorage.removeItem('astraCle'); setTimeout(() => location.reload(), 1500); }
+    if (d.erreur) throw new Error(d.erreur);
+    return d.ok;
+  };
+  const lancer = (oui, non) => new Proxy({}, {get: (_, nom) =>
+    nom === 'withSuccessHandler' ? f => lancer(f, non) :
+    nom === 'withFailureHandler' ? f => lancer(oui, f) :
+    (...args) => { appel(nom, args).then(oui, non); }});
+  window.google = {script: {run: lancer(() => {}, e => alert(e.message))}};
+  window.appelAstra = appel;
+  // Sur téléphone, le PDF s'ouvre dans le menu de partage
+  document.addEventListener('click', e => {
+    const a = e.target.closest('a[download]');
+    if (!a || !navigator.canShare || !/iPhone|iPad|Android/.test(navigator.userAgent)) return;
+    e.preventDefault();
+    fetch(a.href).then(r => r.blob()).then(b => navigator.share({files: [new File([b], a.download, {type: 'application/pdf'})]})).catch(() => {});
+  });
+}
+const $ = id => document.getElementById(id);
+async function ouvrir() {
+  $('info').textContent = 'Connexion…';
+  try {
+    pont();
+    const html = await window.appelAstra('app', []);
+    const tete = '<head><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#312783">'
+      + '<link rel="apple-touch-icon" href="icon-180.png"><link rel="manifest" href="manifest.json"><title>Astra Sphère</title>'
+      + '<scr' + 'ipt>(' + pont + ')()</scr' + 'ipt>';
+    document.open();
+    document.write(html.replace('<head>', () => tete));
+    document.close();
+  } catch (e) { $('info').textContent = e.message === 'Failed to fetch' || e.message === 'Load failed' ? 'Connexion impossible : vérifiez internet, le lien et le déploiement.' : e.message; }
+}
+$('url').value = localStorage.astraUrl || '';
+$('entrer').onclick = () => {
+  const url = $('url').value.trim();
+  if (!url.startsWith('https://script.google.com/') || !url.endsWith('/exec')) { $('info').textContent = 'Le lien doit finir par /exec.'; return; }
+  localStorage.astraUrl = url;
+  localStorage.astraCle = $('cle').value;
+  ouvrir();
+};
+if (localStorage.astraUrl && localStorage.astraCle) ouvrir();
+</script>
+</body>
+</html>
